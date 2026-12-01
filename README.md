@@ -80,7 +80,7 @@ So *fully down* is `top: 0, bottom: 0`, and *fully up* is `top: 0, bottom: 100`.
 
 ### Top rail counted from the bottom (MotionBlinds and others)
 
-Some integrations, such as MotionBlinds, give both rails a position measured from the bottom of the window: `100` is the top of the window for the top rail too. Turn on `invert_top` for those rooms (in the editor: **Top rail reports 100 at the top of the window**). The card then converts the top rail's position both ways.
+Some integrations, such as MotionBlinds, give both rails a position measured from the bottom of the window: `100` is the top of the window for the top rail too. Turn on `invert_top` for the whole card, or for one room (in the editor: **Top rails report 100 at the top of the window** under General, or the same switch in a room). A room's own setting wins over the card's. The card then converts the top rail's position both ways.
 
 Button positions in the card config always use the table above, with or without `invert_top`. So `top: 0` still means "top rail at the top of the window".
 
@@ -99,6 +99,7 @@ Button positions in the card config always use the table above, with or without 
 | `menu` | list | – | Extra items in the header's ⋯ menu: `name`, `icon`, `entity` (script, scene or automation) and optional `data` |
 | `icon` | icon | `mdi:home` | Icon of the whole-house header |
 | `language` | string | your HA language | `en` or `da`. Forces the card's language |
+| `invert_top` | boolean | `false` | Top rails report `100` at the top of the window, such as MotionBlinds. Applies to every room. See [How the positions work](#how-the-positions-work) |
 
 ### Room
 
@@ -110,7 +111,7 @@ Button positions in the card config always use the table above, with or without 
 | `floor_icon` | icon | Icon for the floor heading (set it on the floor's first room) |
 | `bottom` | entity | Bottom rail of the window (a cover, or a cover group for two blinds). **Required**, unless both `left_bottom` and `right_bottom` are set |
 | `top` | entity | Top rail of the window (a cover or cover group). Leave it out for bottom-up blinds |
-| `invert_top` | boolean | `true` when the top rail entities report `100` at the top of the window, such as MotionBlinds. Applies to `top`, `left_top` and `right_top`. See [How the positions work](#how-the-positions-work) |
+| `invert_top` | boolean | `true` when the top rail entities report `100` at the top of the window, such as MotionBlinds. Applies to `top`, `left_top` and `right_top`, and overrides the card's `invert_top` |
 | `left_bottom`, `left_top` | entity | The left blind's own entities |
 | `right_bottom`, `right_top` | entity | The right blind's own entities |
 | `left_name`, `right_name` | string | Labels under the small windows. Default: Left / Right |
@@ -147,11 +148,18 @@ rooms:
 
 ```yaml
 type: custom:tdbu-blind-card
+invert_top: true          # every room below
 rooms:
   - name: Living room
     top: cover.living_top
     bottom: cover.living_bottom
-    invert_top: true
+  - name: Study
+    top: cover.study_top
+    bottom: cover.study_bottom
+  - name: Bedroom         # a PowerView blind in the same card
+    top: cover.bedroom_top
+    bottom: cover.bedroom_bottom
+    invert_top: false
 ```
 
 ### Two blinds in one window, with a terrace door
@@ -288,7 +296,7 @@ rooms:
 
 - **"Custom element doesn't exist: tdbu-blind-card"**: the resource isn't loaded. Check **Settings → Dashboards → Resources**, then reload the browser and clear the cache. Version 1.0.x registered a different name than its README said; 2.0.0 fixes that ([#1](https://github.com/WackeySSL/tdbu_blind_card/issues/1)).
 - **The rails are upside down**: check that `top` and `bottom` aren't swapped. The top rail uses the top entity.
-- **Only the top rail moves the wrong way, or a closed blind shows as "Up"**: your top rail counts from the bottom of the window. Set `invert_top: true` on the room ([#3](https://github.com/WackeySSL/tdbu_blind_card/issues/3)).
+- **Only the top rail moves the wrong way, or a closed blind shows as "Up"**: your top rail counts from the bottom of the window. Set `invert_top: true` on the card or the room ([#3](https://github.com/WackeySSL/tdbu_blind_card/issues/3)).
 - **The door doesn't block anything**: the sensor must be `on` when the door is open (device class door, window or opening).
 - **Something else**: add `debug: true` to the card, and every command it sends is written to the browser console. Then [open an issue](https://github.com/WackeySSL/tdbu_blind_card/issues).
 
@@ -296,7 +304,7 @@ rooms:
 
 ### Unreleased
 
-- New room option `invert_top` for top rails that report `100` at the top of the window, such as MotionBlinds ([#3](https://github.com/WackeySSL/tdbu_blind_card/issues/3)). Also in the visual editor.
+- New option `invert_top`, for the whole card or per room, for top rails that report `100` at the top of the window, such as MotionBlinds ([#3](https://github.com/WackeySSL/tdbu_blind_card/issues/3)). Also in the visual editor.
 
 ### 2.0.1
 

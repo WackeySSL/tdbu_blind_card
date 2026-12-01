@@ -10,8 +10,8 @@
  * Positions follow the PowerView entities, like version 1:
  *   top rail    = position of the top entity      (0 = rail at the top of the window)
  *   bottom rail = 100 - position of bottom entity (bottom position 100 = rail at the top)
- * Rooms with `invert_top: true` have top entities that count from the bottom of the window
- * instead (100 = rail at the top), as MotionBlinds does. The card converts those on the way in
+ * With `invert_top: true` (for the whole card, or per room) the top entities count from the bottom
+ * of the window instead (100 = rail at the top), as MotionBlinds does. The card converts those on the way in
  * and on the way out, so everything inside the card and in button positions uses the scale above.
  */
 
@@ -88,7 +88,9 @@ class TdbuBlindCard extends HTMLElement {
     this._pending = {};
     // Top entities that report 100 = rail at the top of the window (e.g. MotionBlinds).
     this._invTop = new Set();
-    c.rooms.forEach(r => { if (r.invert_top) [r.top, r.left_top, r.right_top].forEach(e => { if (e) this._invTop.add(e); }); });
+    c.rooms.forEach(r => {
+      if (r.invert_top !== undefined ? r.invert_top : c.invert_top) [r.top, r.left_top, r.right_top].forEach(e => { if (e) this._invTop.add(e); });
+    });
     this._drag = null;
     this._rooms = c.rooms.map((r, i) => {
       const split = !!(r.left_bottom && r.right_bottom);
@@ -499,6 +501,8 @@ const ED = {
     left_bottom: "Left blind – bottom", left_top: "Left blind – top", right_bottom: "Right blind – bottom",
     right_top: "Right blind – top", invert_top: "Top rail reports 100 at the top of the window",
     invert_top_help: "Turn on for blinds such as MotionBlinds, where both rails count from the bottom of the window",
+    invert_top_all: "Top rails report 100 at the top of the window",
+    invert_top_all_help: "For blinds such as MotionBlinds. Applies to every room, and each room can change it",
     door: "Door / window sensor", door_side: "Door is behind",
     side_both: "Both blinds", side_left: "Left blind", side_right: "Right blind", buttons: "Buttons",
     addButton: "Add button", defaults: "Use standard buttons (up · stop · down)", noButtons: "No buttons",
@@ -517,6 +521,8 @@ const ED = {
     left_bottom: "Venstre gardin – nederst", left_top: "Venstre gardin – øverst", right_bottom: "Højre gardin – nederst",
     right_top: "Højre gardin – øverst", invert_top: "Øverste skinne melder 100, når den er helt oppe",
     invert_top_help: "Slå til for gardiner som MotionBlinds, hvor begge skinner tælles fra bunden af vinduet",
+    invert_top_all: "Øverste skinner melder 100, når de er helt oppe",
+    invert_top_all_help: "Til gardiner som MotionBlinds. Gælder alle rum, og hvert rum kan ændre det",
     door: "Dør- eller vinduessensor", door_side: "Døren sidder bag",
     side_both: "Begge gardiner", side_left: "Venstre gardin", side_right: "Højre gardin", buttons: "Knapper",
     addButton: "Tilføj knap", defaults: "Brug standardknapper (op · stop · ned)", noButtons: "Ingen knapper",
@@ -586,7 +592,7 @@ class TdbuBlindCardEditor extends HTMLElement {
         <button class="add" data-act="addRoom"><ha-icon icon="mdi:plus"></ha-icon>${esc(t.addRoom)}</button></div>`;
 
     const general = this._form(
-      { title: c.title, show_header: c.show_header !== undefined ? c.show_header : c.rooms.length > 1, all_up: c.all_up, all_down: c.all_down },
+      { title: c.title, show_header: c.show_header !== undefined ? c.show_header : c.rooms.length > 1, all_up: c.all_up, all_down: c.all_down, invert_top_all: !!c.invert_top },
       [
         { name: "title", selector: { text: {} } },
         { name: "show_header", selector: { boolean: {} } },
@@ -594,8 +600,18 @@ class TdbuBlindCardEditor extends HTMLElement {
           { name: "all_up", selector: { entity: { domain: ["script", "scene"] } } },
           { name: "all_down", selector: { entity: { domain: ["script", "scene"] } } },
         ] },
+        { name: "invert_top_all", selector: { boolean: {} } },
       ],
-      v => { ["title", "all_up", "all_down"].forEach(k => { if (v[k]) c[k] = v[k]; else delete c[k]; }); c.show_header = !!v.show_header; this._fire(); });
+      v => {
+        ["title", "all_up", "all_down"].forEach(k => { if (v[k]) c[k] = v[k]; else delete c[k]; });
+        c.show_header = !!v.show_header;
+        const inv = !!v.invert_top_all;
+        if (inv === !!c.invert_top) { this._fire(); return; }
+        if (inv) c.invert_top = true; else delete c.invert_top;
+        // Rooms only store invert_top where they differ from the card.
+        c.rooms.forEach(r => { if (r.invert_top !== undefined && !!r.invert_top === inv) delete r.invert_top; });
+        this._fire(); this._render();
+      });
     root.querySelector("[data-general]").appendChild(general);
 
     const list = root.querySelector("[data-rooms]");
@@ -626,24 +642,27 @@ class TdbuBlindCardEditor extends HTMLElement {
     tools("del", () => { c.rooms.splice(i, 1); this._open.delete(i); this._fire(); this._render(); });
 
     const cover = { entity: { domain: "cover" } };
-    const form = this._form(r, [
+    const roomData = () => ({ ...r, invert_top: r.invert_top !== undefined ? !!r.invert_top : !!c.invert_top });
+    const form = this._form(roomData(), [
       { type: "grid", name: "", schema: [{ name: "name", selector: { text: {} } }, { name: "icon", selector: { icon: {} } }] },
       { name: "floor", selector: { text: {} } },
       { name: "bottom", selector: cover },
       { name: "top", selector: cover },
+      { name: "invert_top", selector: { boolean: {} } },
       { type: "expandable", name: "individual", flatten: true, title: t.individual, expanded: !!(r.left_bottom || r.right_bottom), schema: [
         { type: "grid", name: "", schema: [{ name: "left_bottom", selector: cover }, { name: "right_bottom", selector: cover }] },
         { type: "grid", name: "", schema: [{ name: "left_top", selector: cover }, { name: "right_top", selector: cover }] },
       ] },
-      { name: "invert_top", selector: { boolean: {} } },
       { name: "door", selector: { entity: { domain: "binary_sensor" } } },
       { name: "door_side", selector: { select: { mode: "dropdown", options: [
         { value: "both", label: t.side_both }, { value: "left", label: t.side_left }, { value: "right", label: t.side_right }] } } },
     ], v => {
       const keep = r.buttons;
       Object.keys(r).forEach(k => delete r[k]);
-      Object.entries(v).forEach(([k, val]) => { if (val !== "" && val !== undefined && val !== null && val !== false) r[k] = val; });
+      Object.entries(v).forEach(([k, val]) => { if (k !== "invert_top" && val !== "" && val !== undefined && val !== null) r[k] = val; });
+      if (!!v.invert_top !== !!c.invert_top) r.invert_top = !!v.invert_top; // only where the room differs from the card
       if (keep !== undefined) r.buttons = keep;
+      form.data = roomData();
       det.querySelector(".sn").textContent = r.name || `${t.room} ${i + 1}`;
       this._fire();
     });
