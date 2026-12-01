@@ -491,7 +491,8 @@ const ED = {
     side_both: "Both blinds", side_left: "Left blind", side_right: "Right blind", buttons: "Buttons",
     addButton: "Add button", defaults: "Use standard buttons (up · stop · down)", noButtons: "No buttons",
     btype: "Button does", t_script: "Run a script", t_scene: "Activate a scene", t_position: "Move to a position",
-    t_stop: "Stop", script: "Script", scene: "Scene", pos_top: "Top rail", pos_top_help: "0 = rail at the top", pos_bottom: "Bottom rail",
+    t_stop: "Stop", t_entity: "Run an automation or button", script: "Script", scene: "Scene",
+    entity: "Automation or button", pos_top: "Top rail", pos_top_help: "0 = rail at the top", pos_bottom: "Bottom rail",
     pos_bottom_help: "100 = blind fully up, 0 = fully down", door_side_help: "Only this side is stopped from going down",
     floor_help: "Rooms with the same floor are grouped under one heading", door_check: "Block when the door is open (moves the blind down)",
     up: "Move up", downMove: "Move down", remove: "Remove", legacy: "Settings from version 1 were found and converted. Saving stores them in the new format.",
@@ -507,7 +508,8 @@ const ED = {
     side_both: "Begge gardiner", side_left: "Venstre gardin", side_right: "Højre gardin", buttons: "Knapper",
     addButton: "Tilføj knap", defaults: "Brug standardknapper (op · stop · ned)", noButtons: "Ingen knapper",
     btype: "Knappen skal", t_script: "Køre et script", t_scene: "Aktivere en scene", t_position: "Køre til en position",
-    t_stop: "Stoppe", script: "Script", scene: "Scene", pos_top: "Øverste skinne", pos_top_help: "0 = skinnen helt oppe", pos_bottom: "Nederste skinne",
+    t_stop: "Stoppe", t_entity: "Køre en automatisering eller knap", script: "Script", scene: "Scene",
+    entity: "Automatisering eller knap", pos_top: "Øverste skinne", pos_top_help: "0 = skinnen helt oppe", pos_bottom: "Nederste skinne",
     pos_bottom_help: "100 = gardinet helt oppe, 0 = helt nede", door_side_help: "Kun den side stoppes i at køre ned",
     floor_help: "Rum med samme etage samles under én overskrift", door_check: "Spær når døren er åben (kører gardinet ned)",
     up: "Flyt op", downMove: "Flyt ned", remove: "Fjern", legacy: "Der blev fundet indstillinger fra version 1, og de er omsat. Når du gemmer, gemmes de i det nye format.",
@@ -540,10 +542,9 @@ class TdbuBlindCardEditor extends HTMLElement {
   }
   connectedCallback() { ensureHaForm().then(() => this._render()); }
 
-  get _t() {
-    const l = String((this._hass && ((this._hass.locale && this._hass.locale.language) || this._hass.language)) || "en").slice(0, 2);
-    return ED[l] || ED.en;
-  }
+  get _lang() { return String((this._hass && ((this._hass.locale && this._hass.locale.language) || this._hass.language)) || "en").slice(0, 2); }
+  get _t() { return ED[this._lang] || ED.en; }
+  get _cardT() { return STRINGS[String(this._config.language || this._lang).slice(0, 2)] || STRINGS.en; } // the card's own texts
 
   _fire() {
     if (this._legacy) { delete this._config.show_header; this._legacy = false; }
@@ -639,7 +640,8 @@ class TdbuBlindCardEditor extends HTMLElement {
     else if (!r.buttons.length) bl.innerHTML = `<div class="hint">${esc(t.noButtons)}</div>`;
     else r.buttons.forEach((b, j) => bl.appendChild(this._buttonEl(r, b, j)));
     tools("addBtn", () => {
-      if (!Array.isArray(r.buttons)) r.buttons = DEFAULT_BUTTONS.map(b => ({ ...b, name: this._t[b.name.slice(1)] || b.name, ...(b.position ? { position: { ...b.position } } : {}) }));
+      // Copy the standard buttons, with their names in the card's language ("@up" -> "Up").
+      if (!Array.isArray(r.buttons)) r.buttons = DEFAULT_BUTTONS.map(b => ({ ...b, name: this._cardT[b.name.slice(1)] || b.name, ...(b.position ? { position: { ...b.position } } : {}) }));
       r.buttons.push({ name: "", icon: "mdi:blinds", script: "" });
       this._fire(); this._render();
     });
@@ -649,7 +651,8 @@ class TdbuBlindCardEditor extends HTMLElement {
 
   _buttonEl(r, b, j) {
     const t = this._t;
-    const type = b.action === "stop" ? "stop" : b.position ? "position" : (b.entity && b.entity.startsWith("scene.")) ? "scene" : "script";
+    const dom = b.entity ? b.entity.split(".")[0] : "";
+    const type = b.action === "stop" ? "stop" : b.position ? "position" : dom === "scene" ? "scene" : dom && dom !== "script" ? "entity" : "script";
     const box = document.createElement("div");
     box.className = "btn";
     box.innerHTML = `<div class="btools"><button data-b="up" ${j === 0 ? "disabled" : ""}><ha-icon icon="mdi:arrow-up"></ha-icon></button>
@@ -659,22 +662,28 @@ class TdbuBlindCardEditor extends HTMLElement {
       { type: "grid", name: "", schema: [{ name: "name", selector: { text: {} } }, { name: "icon", selector: { icon: {} } }] },
       { name: "btype", selector: { select: { mode: "dropdown", options: [
         { value: "script", label: t.t_script }, { value: "scene", label: t.t_scene },
-        { value: "position", label: t.t_position }, { value: "stop", label: t.t_stop }] } } },
+        { value: "entity", label: t.t_entity }, { value: "position", label: t.t_position }, { value: "stop", label: t.t_stop }] } } },
     ];
     if (type === "script") schema.push({ name: "script", selector: { entity: { domain: "script" } } });
     if (type === "scene") schema.push({ name: "scene", selector: { entity: { domain: "scene" } } });
+    if (type === "entity") schema.push({ name: "entity", selector: { entity: { domain: ["automation", "button", "input_button"] } } });
     if (type === "position") schema.push({ type: "grid", name: "", schema: [
       { name: "pos_top", selector: { number: { min: 0, max: 100, mode: "box", unit_of_measurement: "%" } } },
       { name: "pos_bottom", selector: { number: { min: 0, max: 100, mode: "box", unit_of_measurement: "%" } } }] });
-    if (type === "script" || type === "scene") schema.push({ name: "door_check", selector: { boolean: {} } });
-    const data = { name: b.name, icon: b.icon, btype: type, script: b.script, scene: b.entity,
+    if (type === "script" || type === "scene" || type === "entity") schema.push({ name: "door_check", selector: { boolean: {} } });
+    // A script can also be given as `entity: script.x`; the editor shows it in the script field.
+    const data = { name: b.name, icon: b.icon, btype: type, script: b.script || (dom === "script" ? b.entity : undefined),
+      scene: type === "scene" ? b.entity : undefined, entity: type === "entity" ? b.entity : undefined,
       pos_top: b.position && b.position.top, pos_bottom: b.position && b.position.bottom, door_check: !!b.door_check };
     const f = this._form(data, schema, v => {
       const nb = { name: v.name || "", icon: v.icon || "mdi:blinds" };
       if (v.btype === "stop") nb.action = "stop";
       else if (v.btype === "position") nb.position = { ...(v.pos_top !== undefined && v.pos_top !== "" ? { top: +v.pos_top } : {}), ...(v.pos_bottom !== undefined && v.pos_bottom !== "" ? { bottom: +v.pos_bottom } : {}) };
       else if (v.btype === "scene") { nb.entity = v.scene || ""; if (v.door_check) nb.door_check = true; }
+      else if (v.btype === "entity") { nb.entity = v.entity || ""; if (v.door_check) nb.door_check = true; }
       else { nb.script = v.script || ""; if (v.door_check) nb.door_check = true; }
+      // The editor has no field for `data` (script variables, automation data): keep it as it was.
+      if (b.data !== undefined && (v.btype === "script" || v.btype === "entity")) nb.data = b.data;
       r.buttons[j] = nb;
       this._fire();
       if (v.btype !== type) this._render();
